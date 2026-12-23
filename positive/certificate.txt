@@ -1,0 +1,5 @@
+Before subdivision 1.3810581480502135e-08
+0 dyadic subdivisions, error at most 1.3810581480502135e-08
+1 dyadic subdivisions, error at most 3.3672450115170022e-12
+2 dyadic subdivisions, error at most 7.143768882805511e-14
+Certified by exact rational inequalities.

@@ -1,81 +1,27 @@
-# Can We Efficiently Audit Transformers?
+# Numerical material for the two theorems
 
-Numerical experiments for *Can We Efficiently Audit Transformers? Exponential Lower Bounds for Circuit Extraction from LLMs* by Anastasis Kratsios.
+The original single-token stack, training data, explicit circuit and figures are unchanged. The sharper direct-sum estimate changes the lower-bound column and the depth at which it exceeds the Transformer budget. The cost comparison with the particular repeated-squaring circuit still crosses at 12. The optimum first exceeds the budget at some depth between 12 and 14, inclusive.
 
-The paper constructs small Swish Transformers that any hybrid Boolean–semialgebraic circuit needs exponentially more gates to match at 5% uniform relative error. The code here does two things.
+## Quick checks with Python 3
 
-1. **`circuits/`** evaluates the construction itself. It computes the operation counts, checks the accuracy in up to 2,610 decimal digits, separates the effects of binary64 rounding, and removes Newton updates one at a time. There is no training or randomness.
-2. **`surrogates/`** fits seven models of matched size (ReLU and Swish MLPs, KAN, polynomial, rational, spline, XGBoost) to $(1-p)^K$ and counts the test points where the relative error exceeds 5%. There are 840 fits, and all are saved.
+Run from the experiments directory. Both checks use only the Python standard library.
 
-![Percentage of test points above 5% relative error as K grows](surrogates/results/Surrogate_Errors.png)
+    python check_bounds.py
+    python polytest/verify_extrema.py
 
-## Quick start
+The first command generates crossover.csv, proves the integer rounding for depths 9–14 and verifies the two numerical inequalities for the explicit circuit with a floor of 2^(-1074). The floor is a tolerance in an exact-real calculation. The second command checks the saved degree-88 coefficients by integer root isolation and alternation. It writes alternation.csv. To regenerate the coefficients before verification, run polytest/make_poly.py with gmpy2 in a separate working copy.
 
-Python 3.12 on x86-64 Linux, CPU only. No data is downloaded.
+## Full checks
 
-```bash
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-./reproduce.sh             # about 1 minute
-./reproduce.sh --retrain   # also refits all 840 models, about 8 CPU-minutes more
-```
+The data were generated with Python 3.12 on x86-64 Linux. The training scripts use NumPy longdouble with the x87 exponent range. To verify the archived model fits without retraining, use a working copy and run
 
-To compare the paper's numbers with the recorded CSV files without rerunning anything, use `python check_paper.py`. It needs only the standard library and works on any machine.
+    python -m pip install -r requirements.txt
+    python Swish_Ablations.py
+    python surrogates/verify.py
+    python surrogates/results.py
+    python ablation/summarize.py
+    python positive/certify.py
 
-`surrogates/` needs 80-bit extended precision because the smallest target is $2^{-4096}$. It does not run natively on Apple silicon or Windows. `circuits/` needs only NumPy, mpmath and Matplotlib and has no such restriction.
+The original ablations are supplied as both a script and a notebook. Swish_CSVs.zip includes their nine reference CSVs. The fitted models, reference arrays and scripts for Figures 2–4 and 10 are under surrogates/. The ablation/ directory gives the 840 paired weighted fits and their diagnostics, including zeros introduced when storing the training labels or weights. Each subdirectory has its own instructions for retraining. These scores compare fits to powers, whereas the lower bound holds for the optimum over all admissible circuits emulating the stack.
 
-## Where each result comes from
-
-| Paper | Script | Output |
-|---|---|---|
-| Figure 2, costs of the two constructions | `surrogates/results.py` | `surrogates/results/Construction_Costs.pdf` |
-| Figure 3, miss rates | `surrogates/results.py` | `surrogates/results/Surrogate_Errors.pdf` |
-| Figure 4, pointwise error at K = 128 | `surrogates/results.py` | `surrogates/results/Pointwise_128.pdf` |
-| Figure 9, reduced depth | `circuits/Transformer_Circuits.py` | `circuits/results/Reduced_Depth.pdf` |
-| Figure 10, RMSE | `surrogates/results.py` | `surrogates/results/Surrogate_RMSE.pdf` |
-| Table 2, miss rates | `surrogates/results.py` | `surrogates/results/miss_pct.tex`, `table.csv` |
-| Table 3, binary64 | `circuits/Transformer_Circuits.py` | `circuits/results/binary64.csv` |
-| Appendix B.1, cost thresholds | `circuits/Transformer_Circuits.py` | `circuits/results/costs.csv` |
-| Appendix B.2, grid accuracy | `circuits/Transformer_Circuits.py` | `circuits/results/accuracy.csv` |
-| Appendix B.4, reduced depth | `circuits/Transformer_Circuits.py` | `circuits/results/depth.csv`, `prefix_summary.csv` |
-| Appendix B.5, fitted models | `surrogates/teacher.py`, `fit.py`, `verify.py` | `surrogates/data/` |
-
-Figures 1 and 5–8 are diagrams.
-
-## Layout
-
-```
-circuits/
-  Transformer_Circuits.py      the full analysis, with the same cells as the notebook
-  Transformer_Circuits.ipynb   the notebook with its outputs
-  results/                     CSV files and plots
-surrogates/
-  teacher.py                   targets (1-p)^K and the constructed Transformer at 256 and 384 bits
-  fit.py                       trains the seven models over 12 exponents and 10 seeds
-  verify.py                    reloads and rescores every saved fit
-  results.py                   plots and tables
-  Surrogate_Study_4096.ipynb   runs verify.py and results.py and shows the results
-  data/                        targets, fitted coefficients and scores
-  results/                     summary tables and plots
-  README.md                    design, seeds, precision and column definitions
-check_paper.py                 compares the paper's numbers with the CSV files
-reproduce.sh                   runs everything
-```
-
-## Reproducibility across machines
-
-With the pinned packages on a CPU with AVX-512, retraining gives exactly the saved coefficients for all 840 fits. On other x86-64 CPUs, OpenBLAS sums in a different order. In a full retrain with its Haswell kernel, 7 of the 84 fitted entries of Table 2 changed, by at most 0.37 percentage points, and still no fit with K ≥ 128 passed the grid. After such a retrain, `check_paper.py` flags three polynomial numbers.
-
-The numbers in some error columns are too large or too small for binary64. Read those columns as strings, `decimal.Decimal` or `numpy.longdouble`.
-
-## Citation
-
-```bibtex
-@misc{kratsios2026audit,
-  title  = {Can We Efficiently Audit Transformers? Exponential Lower Bounds for Circuit Extraction from {LLMs}},
-  author = {Kratsios, Anastasis},
-  year   = {2026},
-  note   = {Preprint},
-  url    = {https://github.com/AnastasisKratsios/Transformer_v_classical_algo}
-}
-```
+The additional positive/ check certifies a different polynomial for K=128 with exact rational bounds. It is independent of the K=256 minimax calculation in Appendix B.6.

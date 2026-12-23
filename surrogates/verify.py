@@ -1,16 +1,7 @@
-"""Check both references and all fitted models, including the location of grid misses.
-
-OpenBLAS picks its matrix kernels from the CPU, and the kernel fixes the order of summation.
-The polynomial fits have absolute errors near 1e-16, so their scores move with that order.
-On AVX-512 CPUs every score matches the archive. Elsewhere the polynomial scores must agree
-within the two limits below, and the archived CSV files are left as they are.
-"""
+"""Check both references and all fitted models, including the location of grid misses."""
 from fit import *
 import gmpy2 as g
 from xgboost import Booster
-
-RMSE_ROUNDOFF=4*np.finfo(float).eps
-MISS_ROUNDOFF=40    # of 4,097 test points
 
 def clenshaw(theta,points):
     # Same fitted coefficients and inputs, evaluated at 256-bit precision
@@ -56,7 +47,7 @@ def verify(j):
         for metric in ('rmse','mae','mean_rel','max_rel','max_abs'):
             assert np.isclose(a[metric],float(ref[metric]),rtol=1.e-12,atol=0)
     P=20*depth(K)+9
-    extra=[]; subset=[]; poly_errors=[]; pointwise=[]; moved=[]
+    extra=[]; subset=[]; poly_errors=[]
     small=test<=1/64
     assert int(small.sum())==129 and (y[small]>np.finfo(np.float32).tiny).all()
     for seed in range(SEEDS):
@@ -83,11 +74,7 @@ def verify(j):
             region=score(pred[-len(y):][small],y[small])
             subset.append(dict(K=K,seed=seed,model=name,points=int(small.sum()),
                                min_target=y[small].min(),miss=region['miss'],miss_pct=region['miss_pct']))
-            shift=abs(a['miss']-int(r['miss']))
-            if shift or not np.isclose(a['rmse'],float(r['rmse']),rtol=1e-8,atol=1e-24):
-                assert name=='Polynomial',(K,seed,name)
-                assert shift<=MISS_ROUNDOFF and abs(a['rmse']-float(r['rmse']))<=RMSE_ROUNDOFF,(K,seed,name)
-                moved.append(shift)
+            assert a['miss']==int(r['miss']) and np.isclose(a['rmse'],float(r['rmse']),rtol=1e-8,atol=1e-24)
             if name=='Polynomial':
                 if K==128:
                     poly_errors.append(abs(pred[-len(y):]-y))
@@ -104,22 +91,16 @@ def verify(j):
     if K==128:
         errors=np.asarray(poly_errors)
         assert errors.shape==(10,4097)
-        pointwise=[dict(p=t,F_K=y[i],tolerance=y[i]/20,transformer_abs=abs(constructed[i]-y[i]),
-                        polynomial_mean_abs=errors[:,i].mean(),polynomial_min_abs=errors[:,i].min(),
-                        polynomial_max_abs=errors[:,i].max(),polynomial_misses=int((errors[:,i]>y[i]/20).sum()))
-                   for i,t in enumerate(test)]
+        save(OUT/'pointwise_128.csv',
+             [dict(p=t,F_K=y[i],tolerance=y[i]/20,transformer_abs=abs(constructed[i]-y[i]),
+                   polynomial_mean_abs=errors[:,i].mean(),polynomial_min_abs=errors[:,i].min(),
+                   polynomial_max_abs=errors[:,i].max(),polynomial_misses=int((errors[:,i]>y[i]/20).sum()))
+              for i,t in enumerate(test)])
     print('Verified K =',K,flush=True)
-    return extra,subset,pointwise,moved
+    return extra,subset
 
 if __name__=='__main__':
     with mp.Pool(int(os.getenv('JOBS',6))) as pool:
-        out=pool.map(verify,range(1,13))
-    extra,subset,pointwise,moved=([r for part in col for r in part] for col in zip(*out))
-    if moved:
-        print(f'{len(moved)} of 120 polynomial fits differ from the archive by roundoff on this CPU '
-              f'(at most {max(moved)} of 4,097 test points). All other scores match. Archived CSV files kept.')
-    else:
-        save(OUT/'polynomial_precision.csv',extra)
-        save(OUT/'subset_scores.csv',subset)
-        save(OUT/'pointwise_128.csv',pointwise)
-        print('All 840 scores match the archive.')
+        extra=pool.map(verify,range(1,13))
+    save(OUT/'polynomial_precision.csv',[r for rows,_ in extra for r in rows])
+    save(OUT/'subset_scores.csv',[r for _,rows in extra for r in rows])
